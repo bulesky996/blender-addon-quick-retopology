@@ -1,9 +1,9 @@
-# 🧩 [Blender Add-on / Blender 插件] Quick Retopology v2 (`v2.2.1`)
+# 🧩 [Blender Add-on / Blender 插件] Quick Retopology v2 (`v2.2.2`)
 
-> **Blender 3.6 – 4.5+ 通用插件｜一鍵讀取與調整尺寸、校準位置、智慧減面與重拓撲工具**  
-> All-in-One **Blender 3.6 – 4.5+** add-on for cleaning up messy AI-generated 3D models (ComfyUI / Trellis / Tripo / Meshy) or any high-poly mesh: read & resize real-world dimensions, auto-align pivot, and run one-click decimation / quad retopology.
+> **Blender 3.6 – 5.3+ 通用插件｜一鍵無視層級合併、讀取與調整尺寸、校準位置、智慧減面與重拓撲工具**  
+> All-in-One **Blender 3.6 – 5.3+** add-on for cleaning up messy AI-generated 3D models (ComfyUI / Trellis / Tripo / Meshy) or multi-part FBX/Maya/GLB meshes: Maya-style hierarchy-agnostic Combine, read & resize real-world dimensions in place, auto-align pivot, and run one-click decimation / quad retopology.
 
-[![Blender](https://img.shields.io/badge/Blender-3.6%20~%204.5%2B-orange?logo=blender)](https://www.blender.org/)
+[![Blender](https://img.shields.io/badge/Blender-3.6%20~%205.3%2B-orange?logo=blender)](https://www.blender.org/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
 [![Tests](https://img.shields.io/badge/Unit%20Tests-20%2F20%20Passed-brightgreen)](#執行單元測試-run-unit-tests)
 
@@ -17,22 +17,26 @@
 
 ---
 
-## ✨ 4 大核心功能 (Core Features)
+## ✨ 5 大核心功能 (Core Features)
 
-### 1. 📐 讀取與即時顯示真實尺寸 (Read Dimensions & 3D Ruler)
+### 1. 🔗 無視層級強制合併物件 (Maya-Style Combine) `NEW in v2.2.2`
+- **一鍵穿透多層空群組**：無論匯入的 FBX / GLB / Maya 模型包了幾層 `Empty` 父子層級、帶有位移 / 旋轉 / 縮放、修改器 (Modifiers)、關聯複製網格 (Multi-User Data) 或負縮放鏡像 (`Scale = -1`)，只要點選根群組或複選物件即可一鍵原位烘焙合併為單一乾淨網格。
+- **零跑位 + 自動置中軸心**：完整保留所有材質、UV 與法線（負縮放自動翻正法線防破面），合併後自動將軸心設於模型幾何中心、清空殘留空群組並繼承原始群組名稱（支援 `Ctrl+Z` 單步復原）。
+
+### 2. 📐 讀取與即時顯示真實尺寸 (Read Dimensions & 3D Ruler)
 - 一鍵讀取選取模型的真實寬 (`X`)、深 (`Y`)、高 (`Z`) 外框尺寸。
 - 內建 **3D 視窗紅 / 綠 / 藍三色標尺**與浮動尺寸標籤，支援 **INCH (英吋) / MM / CM / M** 即時換算（綠色 Y 軸標尺配置於左側，不遮擋紅色 `+X` 移動軸控點）。
 
-### 2. 🎯 重新校準位置與自動擺正 (Auto-Align & Ground Pivot)
+### 3. 🎯 重新校準位置與自動擺正 (Auto-Align & Ground Pivot)
 - **自動水平擺正 (Auto-Level)**：針對生成後歪斜的模型，自動計算最小包圍盒擺正。
 - **手動指定基準面**：按 `Tab` 選取任意一個面，即可一鍵將它設為模型的底面、頂面或正面。
-- **軸心歸底置中**：自動將軸心點移至模型底部正中央，並貼齊世界座標 `(0, 0, 0)` 地面。
+- **軸心歸底置中**：執行重拓撲流程時可勾選自動將軸心點移至模型底部正中央，並貼齊世界座標 `(0, 0, 0)` 地面。
 
-### 3. 📏 依目標尺寸重新調整模型大小 (Resize to Target Dimensions)
+### 4. 📏 依目標尺寸重新調整模型大小 (Resize to Target Dimensions)
 - 輸入想要的目標寬 (`X`)、深 (`Y`)、高 (`Z`) 數值（支援一鍵對調 X/Y），在執行清理時自動縮放至精準尺寸。
-- 支援切換 **動態即時拉伸**（輸入按 Enter 立刻看變形）或 **靜態填表模式**（僅填寫數值，按主按鈕才套用）。
+- 支援切換 **動態即時拉伸**（輸入按 Enter 立刻看變形，**自動以模型幾何中心原地縮放，不再強制跳回世界原點 `(0, 0, 0)`**）或 **靜態填表模式**（僅填寫數值，按主按鈕才套用）。
 
-### 4. 🛠️ 三種減面／重拓撲方式一鍵切換 (3 Retopology / Decimation Modes)
+### 5. 🛠️ 三種減面／重拓撲方式一鍵切換 (3 Retopology / Decimation Modes)
 在右側 `N 面板 (Sidebar)` 區塊 2，直接透過橫向三格按鈕依需求切換：
 
 | 按鈕選項 | 白話說明：它是做什麼的？ | 什麼時候選它？ |
@@ -47,8 +51,8 @@
 
 ## 📦 安裝方式 (Installation)
 
-1. 前往右側 **[Releases](https://github.com/bulesky996/blender-addon-quick-retopology/releases)** 下載最新安裝包 `quick_retopology_v2_v2.2.1.zip`（已內建 Windows 64-bit 版 `Instant Meshes.exe`，免額外設定）。
-2. 開啟 Blender（支援 `3.6` ～ `4.5+`），點選左上角：  
+1. 前往右側 **[Releases](https://github.com/bulesky996/blender-addon-quick-retopology/releases)** 或專案 `releases/` 目錄下載最新安裝包 `quick_retopology_v2_v2.2.2.zip`（已內建 Windows 64-bit 版 `Instant Meshes.exe`，免額外設定）。
+2. 開啟 Blender（支援 `3.6` ～ `5.3+`），點選左上角：  
    `編輯 (Edit)` ➔ `偏好設定 (Preferences)` ➔ `附加元件 (Add-ons)` ➔ 右上角選單 `從磁碟安裝 (Install from Disk...)`。
 3. 選擇下載的 `.zip` 檔並勾選啟用 **`Mesh: Quick Retopology v2`**。
 4. 在 3D 視窗按鍵盤 **`N`** 打開右側側邊欄，切換至 **`Quick Retopology`** 分頁即可使用！
@@ -72,11 +76,12 @@ quick_retopology_v2/
 │   ├── logger.py                   # 黑盒子執行紀錄器 (輸出至系統暫存目錄)
 │   └── telemetry.py                # 自適應體素、減面比例、Instant Meshes 參數與健康檢查
 ├── adapters/                       # Blender bpy/bmesh 與外部 CLI 轉接層
-│   ├── bmesh_adapter.py            # 網格檢測、BVH 雙向法線投射、補洞與法線傳遞
+│   ├── bmesh_adapter.py            # Maya 合併、原地置中縮放、BVH 法線投射、補洞與法線傳遞
 │   └── instant_meshes_adapter.py   # Instant Meshes 靜默 CLI 橋接與 OBJ 交換
 ├── properties/
 │   └── retopo_props.py             # 面板屬性狀態與單位換算回調
 ├── operators/
+│   ├── combine_ops.py              # Maya 風格無視層級強制合併運算元 (支援單步 Undo)
 │   ├── alignment_ops.py            # 自動擺正、指定面貼齊、90° 旋轉與尺寸讀取
 │   ├── pipeline_op.py              # 三引擎減面與重拓撲主流水線
 │   └── shading_ops.py              # 軟硬邊設定與 Cycles 貼圖烘焙
@@ -97,6 +102,7 @@ python -m unittest discover -s tests -v
 
 ## 📝 版本更新歷程 (Changelog)
 
+- **v2.2.2** — 🔗 新增 **Maya 風格無視層級強制合併 (Maya Combine)** 按鈕（穿透多層級 Empty、原位烘焙位移/旋轉/縮放/修改器/負縮放法線、自動清理空群組）；合併與即時尺寸拉伸皆自動將軸心設於模型幾何中心，原地微調尺寸不再跳回世界原點 `(0,0,0)`；驗證相容 Blender 5.3。
 - **v2.2.1** — 🟢 Y 軸標尺移至左側避開 `+X` 移動軸控點；減面引擎改為橫向 3 格按鈕式切換與白話提示；開源標準化（GPL-3.0 + 通用說明文件 + 零本機硬編碼路徑）。
 - **v2.2.0** — 推出三引擎架構：新增 `⚡ 智慧減面 (預設)` 與 `📐 純四邊 (Instant Meshes)` 引擎、自動四邊形補洞 (`Grid Fill`) 與高模法線繼承。
 - **v2.1.1** — 修正 Blender QuadriFlow C++ 銳邊求解器卡死問題，導入 BVH 雙向法線投射保護。
