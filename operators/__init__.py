@@ -7,6 +7,7 @@ from .combine_ops import (
     COMFY_OT_maya_combine,
 )
 from .alignment_ops import (
+    COMFY_OT_ground_in_place,
     COMFY_OT_auto_level_obb,
     COMFY_OT_align_selected_face,
     COMFY_OT_rotate_90_z,
@@ -23,6 +24,7 @@ from .pipeline_op import (
 
 OPERATOR_CLASSES = [
     COMFY_OT_maya_combine,
+    COMFY_OT_ground_in_place,
     COMFY_OT_auto_level_obb,
     COMFY_OT_align_selected_face,
     COMFY_OT_rotate_90_z,
@@ -36,6 +38,7 @@ OPERATOR_CLASSES = [
 __all__ = [
     "OPERATOR_CLASSES",
     "COMFY_OT_maya_combine",
+    "COMFY_OT_ground_in_place",
     "COMFY_OT_auto_level_obb",
     "COMFY_OT_align_selected_face",
     "COMFY_OT_rotate_90_z",

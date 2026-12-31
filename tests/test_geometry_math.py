@@ -18,6 +18,7 @@ from core.geometry_math import (
     convert_length,
     compute_aabb,
     compute_scale_factors,
+    compute_proportional_dims,
     rotate_point_euler_xyz,
     eval_point_cloud_bbox_volume,
 )
@@ -85,6 +86,33 @@ class TestCoreGeometryMath(unittest.TestCase):
         vol, xy_area = eval_point_cloud_bbox_volume(points, 0.0, 0.0, 0.0)
         self.assertAlmostEqual(vol, 24.0, places=4)
         self.assertAlmostEqual(xy_area, 6.0, places=4)
+
+    def test_compute_proportional_dims_x_y_z(self):
+        base = (10.0, 20.0, 40.0)
+        # Double X -> Y and Z double proportionally
+        nx, ny, nz = compute_proportional_dims(base, 20.0, changed_axis=0)
+        self.assertAlmostEqual(nx, 20.0, places=6)
+        self.assertAlmostEqual(ny, 40.0, places=6)
+        self.assertAlmostEqual(nz, 80.0, places=6)
+
+        # Halve Z -> X and Y halve proportionally
+        nx, ny, nz = compute_proportional_dims(base, 20.0, changed_axis=2)
+        self.assertAlmostEqual(nx, 5.0, places=6)
+        self.assertAlmostEqual(ny, 10.0, places=6)
+        self.assertAlmostEqual(nz, 20.0, places=6)
+
+        # Change Y to 30 (1.5x)
+        nx, ny, nz = compute_proportional_dims(base, 30.0, changed_axis=1)
+        self.assertAlmostEqual(nx, 15.0, places=6)
+        self.assertAlmostEqual(ny, 30.0, places=6)
+        self.assertAlmostEqual(nz, 60.0, places=6)
+
+    def test_compute_proportional_dims_guard_min(self):
+        base = (10.0, 20.0, 40.0)
+        nx, ny, nz = compute_proportional_dims(base, 0.0, changed_axis=0, min_val=0.01)
+        self.assertGreaterEqual(nx, 0.01)
+        self.assertGreaterEqual(ny, 0.01)
+        self.assertGreaterEqual(nz, 0.01)
 
 
 if __name__ == '__main__':

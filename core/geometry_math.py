@@ -45,6 +45,32 @@ def compute_scale_factors(current_dims: Tuple[float, float, float], target_dims:
     return (sx, sy, sz)
 
 
+def compute_proportional_dims(
+    base_dims: Tuple[float, float, float],
+    new_val: float,
+    changed_axis: int,
+    min_val: float = 0.01,
+) -> Tuple[float, float, float]:
+    """
+    依單一軸新數值，根據基準三軸尺寸等比例換算另外兩軸數值。
+    changed_axis: 0=X (寬), 1=Y (深), 2=Z (高)
+    """
+    if changed_axis not in (0, 1, 2):
+        return base_dims
+    safe_new = max(float(new_val), min_val)
+    old_axis_val = float(base_dims[changed_axis])
+    if old_axis_val <= 1e-8:
+        out = [float(base_dims[0]), float(base_dims[1]), float(base_dims[2])]
+        out[changed_axis] = safe_new
+        return (out[0], out[1], out[2])
+
+    ratio = safe_new / old_axis_val
+    nx = safe_new if changed_axis == 0 else max(float(base_dims[0]) * ratio, min_val)
+    ny = safe_new if changed_axis == 1 else max(float(base_dims[1]) * ratio, min_val)
+    nz = safe_new if changed_axis == 2 else max(float(base_dims[2]) * ratio, min_val)
+    return (nx, ny, nz)
+
+
 def rotate_point_euler_xyz(point: Tuple[float, float, float], rx_rad: float, ry_rad: float, rz_rad: float) -> Tuple[float, float, float]:
     """以純 Python 執行 Euler XYZ 順序旋轉單一 3D 點"""
     x, y, z = point

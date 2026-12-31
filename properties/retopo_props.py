@@ -6,6 +6,7 @@ Quick Retopology v2.0.0 - Retopology Properties
 
 import bpy
 from ..core.constants import UNIT_TO_METER
+from ..core.geometry_math import compute_proportional_dims
 from ..adapters.bmesh_adapter import (
     tag_redraw_all_view3d,
     get_target_mesh_object,
@@ -14,27 +15,84 @@ from ..adapters.bmesh_adapter import (
 )
 
 
+def sync_prev_dimension_refs(props):
+    """同步基準三軸尺寸，供【鎖定比例】計算單軸倍率使用"""
+    props.prev_target_width_x = props.target_width_x
+    props.prev_target_depth_y = props.target_depth_y
+    props.prev_target_height_z = props.target_height_z
+
+
 def on_unit_update(self, context):
     """單位切換時自動換算長寬高數值"""
     prev_unit = getattr(self, "prev_unit", 'INCH')
     new_unit = self.size_unit
     if prev_unit != new_unit and prev_unit in UNIT_TO_METER and new_unit in UNIT_TO_METER:
+        was_internal = getattr(self, "is_internal_updating", False)
         self.is_internal_updating = True
         try:
             factor = UNIT_TO_METER[prev_unit] / UNIT_TO_METER[new_unit]
             self.target_width_x = round(self.target_width_x * factor, 3)
             self.target_depth_y = round(self.target_depth_y * factor, 3)
             self.target_height_z = round(self.target_height_z * factor, 3)
+            sync_prev_dimension_refs(self)
         finally:
-            self.is_internal_updating = False
+            self.is_internal_updating = was_internal
     self.prev_unit = new_unit
     tag_redraw_all_view3d()
+
+
+def on_lock_aspect_ratio_update(self, context):
+    """切換【鎖定比例】時，自動鎖定當前三軸數值作為等比基準"""
+    sync_prev_dimension_refs(self)
+    tag_redraw_all_view3d()
+
+
+def _handle_axis_dimension_update(self, context, axis_idx: int):
+    """處理單一軸 (0=X, 1=Y, 2=Z) 變更：若開啟【鎖定比例】自動連動其餘兩軸"""
+    if getattr(self, "is_internal_updating", False):
+        return
+
+    if getattr(self, "lock_aspect_ratio", False):
+        base_dims = (
+            self.prev_target_width_x if self.prev_target_width_x > 1e-4 else self.target_width_x,
+            self.prev_target_depth_y if self.prev_target_depth_y > 1e-4 else self.target_depth_y,
+            self.prev_target_height_z if self.prev_target_height_z > 1e-4 else self.target_height_z,
+        )
+        new_vals = (self.target_width_x, self.target_depth_y, self.target_height_z)
+        nx, ny, nz = compute_proportional_dims(base_dims, new_vals[axis_idx], changed_axis=axis_idx)
+
+        self.is_internal_updating = True
+        try:
+            if axis_idx != 0:
+                self.target_width_x = round(nx, 3)
+            if axis_idx != 1:
+                self.target_depth_y = round(ny, 3)
+            if axis_idx != 2:
+                self.target_height_z = round(nz, 3)
+        finally:
+            self.is_internal_updating = False
+
+    sync_prev_dimension_refs(self)
+    on_dimension_prop_update(self, context)
+
+
+def on_width_x_update(self, context):
+    _handle_axis_dimension_update(self, context, 0)
+
+
+def on_depth_y_update(self, context):
+    _handle_axis_dimension_update(self, context, 1)
+
+
+def on_height_z_update(self, context):
+    _handle_axis_dimension_update(self, context, 2)
 
 
 def on_dimension_prop_update(self, context):
     """
     當使用者在面板修改 寬度X / 深度Y / 高度Z 按下 Enter 時：
-    - 若開啟「⚡ 輸入時即時拉伸 (live_stretch_on_input)」，立即在視窗拉伸模型！
+    - 若開啟「⚡ 輸入時即時拉伸 (live_stretch_on_input)」，立即在視窗原地拉伸模型！
+      (X/Y 置中原地縮放、Z 軸鎖定原底面高度不插地不浮空、軸心維持模型幾何中心)
     - 若關閉（靜態數據模式），僅記錄數值不變形模型。
     """
     if getattr(self, "is_internal_updating", False):
@@ -59,6 +117,7 @@ def on_dimension_prop_update(self, context):
             lock_size=True,
             target_dims_m=target_dims_m,
             pivot_mode='CENTER',
+            anchor_bottom_z=True,
         )
         tag_redraw_all_view3d()
     except Exception as e:
@@ -69,6 +128,49 @@ class ComfyRetopoProperties(bpy.types.PropertyGroup):
     """Quick Retopology 全域與場景狀態屬性群組"""
 
     is_internal_updating: bpy.props.BoolProperty(default=False)
+
+    # 側邊欄各類目折疊狀態 (v2.2.3 可收合選單)
+    ui_fold_combine: bpy.props.BoolProperty(
+        name="1. 物件合併與原地貼地",
+        description="展開或收合『物件合併與原地貼地』區塊",
+        default=True,
+    )
+    ui_fold_level: bpy.props.BoolProperty(
+        name="2. 歪斜模型水平擺正 (選用)",
+        description="展開或收合『歪斜模型水平擺正』區塊",
+        default=False,
+    )
+    ui_fold_size: bpy.props.BoolProperty(
+        name="3. 朝向微調與電商尺寸鎖定",
+        description="展開或收合『朝向微調與電商尺寸鎖定』區塊",
+        default=True,
+    )
+    ui_fold_engine: bpy.props.BoolProperty(
+        name="4. 減面／重拓撲引擎 (一鍵切換)",
+        description="展開或收合『減面／重拓撲引擎』區塊",
+        default=True,
+    )
+    ui_fold_shading: bpy.props.BoolProperty(
+        name="5. Maya 式自動軟硬邊 (Soften/Harden)",
+        description="展開或收合『Maya 式自動軟硬邊』區塊",
+        default=False,
+    )
+    ui_fold_bake: bpy.props.BoolProperty(
+        name="6. 智慧貼圖烘焙 (白模 0 秒跳過)",
+        description="展開或收合『智慧貼圖烘焙』區塊",
+        default=False,
+    )
+
+    # 等比例縮放鎖定與基準暫存
+    lock_aspect_ratio: bpy.props.BoolProperty(
+        name="🔒 鎖定比例 (等比縮放)",
+        description="開啟後修改寬度 X、深度 Y 或高度 Z 任一欄位時，另外兩軸將依目前比例自動等比同步換算",
+        default=False,
+        update=on_lock_aspect_ratio_update,
+    )
+    prev_target_width_x: bpy.props.FloatProperty(default=29.50)
+    prev_target_depth_y: bpy.props.FloatProperty(default=31.25)
+    prev_target_height_z: bpy.props.FloatProperty(default=33.75)
 
     auto_level_before_retopo: bpy.props.BoolProperty(
         name="重拓撲前自動水平擺正 (Auto-Level)",
@@ -102,27 +204,27 @@ class ComfyRetopoProperties(bpy.types.PropertyGroup):
 
     target_width_x: bpy.props.FloatProperty(
         name="寬度 (X / Width)",
-        description="家具左右寬度 (對應 X 軸) — 輸入後按 Enter 立即拉伸模型",
+        description="家具左右寬度 (對應 X 軸) — 若開啟鎖定比例將同步換算 Y/Z",
         default=29.50,
         min=0.01,
         precision=2,
-        update=on_dimension_prop_update,
+        update=on_width_x_update,
     )
     target_depth_y: bpy.props.FloatProperty(
         name="深度 (Y / Depth)",
-        description="家具前後深度 (對應 Y 軸) — 輸入後按 Enter 立即拉伸模型",
+        description="家具前後深度 (對應 Y 軸) — 若開啟鎖定比例將同步換算 X/Z",
         default=31.25,
         min=0.01,
         precision=2,
-        update=on_dimension_prop_update,
+        update=on_depth_y_update,
     )
     target_height_z: bpy.props.FloatProperty(
         name="高度 (Z / Height)",
-        description="家具上下總高度 (對應 Z 軸) — 輸入後按 Enter 立即拉伸模型",
+        description="家具上下總高度 (對應 Z 軸) — 若開啟鎖定比例將同步換算 X/Y",
         default=33.75,
         min=0.01,
         precision=2,
-        update=on_dimension_prop_update,
+        update=on_height_z_update,
     )
 
     # 重拓撲／減面引擎模式 (v2.2.1 橫向三格按鈕式切換)

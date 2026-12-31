@@ -16,6 +16,7 @@ from .geometry_math import (
     convert_length,
     compute_aabb,
     compute_scale_factors,
+    compute_proportional_dims,
     rotate_point_euler_xyz,
     eval_point_cloud_bbox_volume,
 )
@@ -37,6 +38,7 @@ __all__ = [
     "convert_length",
     "compute_aabb",
     "compute_scale_factors",
+    "compute_proportional_dims",
     "rotate_point_euler_xyz",
     "eval_point_cloud_bbox_volume",
     "calculate_recommended_faces",

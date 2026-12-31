@@ -191,12 +191,15 @@ def align_pivot_bottom_and_lock_size(
     lock_size=False,
     target_dims_m=None,
     pivot_mode='BOTTOM',
+    anchor_bottom_z=False,
 ):
     """
     純矩陣底層版——設定軸心位置 (BOTTOM 底部中心 / CENTER 模型幾何中心) + 100% 強制拉伸長寬高比例。
     不依賴 bpy.ops.object.transform_apply，包在空物件底下一樣瞬間生效。
     - ground_and_center=True: 將物件歸位至世界原點 (0, 0, 0)
     - ground_and_center=False: 保持模型世界位置完全不動，僅將軸心設於目標位置並原地縮放
+    - anchor_bottom_z=True (搭配 ground_and_center=False, pivot_mode='CENTER'):
+      縮放高度時鎖定原始底面高度 (min_z 不變，貼地不插地、放桌上不浮空)，同時軸心維持在新的幾何中心
     """
     was_edit_mode = (context.mode == 'EDIT_MESH')
     if was_edit_mode:
@@ -254,8 +257,9 @@ def align_pivot_bottom_and_lock_size(
     center_y = (min_y + max_y) * 0.5
     center_z = (min_z + max_z) * 0.5
     bottom_z = min_z
+    curr_z = max(max_z - min_z, 1e-5)
 
-    # 3. 依 pivot_mode 平移頂點，並視 ground_and_center 決定是否原地保留世界座標
+    # 3. 依 pivot_mode 平移頂點
     if pivot_mode == 'CENTER':
         pivot_offset = Vector((center_x, center_y, center_z))
     else:
@@ -264,23 +268,36 @@ def align_pivot_bottom_and_lock_size(
     trans_mat = Matrix.Translation(-pivot_offset)
     mesh.transform(trans_mat)
 
-    if ground_and_center:
-        obj.location = Vector((0.0, 0.0, 0.0))
-    else:
-        obj.location = world_loc + pivot_offset
-
-    # 4. 鎖定真實尺寸 (原地圍繞軸心縮放，不會讓模型跳回原點)
+    # 4. 鎖定真實尺寸
+    new_z = curr_z
     if lock_size and target_dims_m is not None:
         curr_x = max(max_x - min_x, 1e-5)
         curr_y = max(max_y - min_y, 1e-5)
-        curr_z = max(max_z - min_z, 1e-5)
 
         sx = target_dims_m[0] / curr_x
         sy = target_dims_m[1] / curr_y
         sz = target_dims_m[2] / curr_z
+        new_z = curr_z * sz
 
         scale_mat = Matrix.Diagonal(Vector((sx, sy, sz, 1.0)))
         mesh.transform(scale_mat)
+
+    # 5. 設定物件位置（依 ground_and_center 與 anchor_bottom_z 決定）
+    if ground_and_center:
+        if pivot_mode == 'CENTER':
+            obj.location = Vector((0.0, 0.0, new_z * 0.5))
+        else:
+            obj.location = Vector((0.0, 0.0, 0.0))
+    else:
+        if anchor_bottom_z and pivot_mode == 'CENTER':
+            orig_world_min_z = world_loc.z + bottom_z
+            obj.location = Vector((
+                world_loc.x + center_x,
+                world_loc.y + center_y,
+                orig_world_min_z + new_z * 0.5,
+            ))
+        else:
+            obj.location = world_loc + pivot_offset
 
     mesh.update()
     context.view_layer.update()
@@ -297,6 +314,28 @@ def align_pivot_bottom_and_lock_size(
         except Exception:
             pass
     tag_redraw_all_view3d()
+
+
+def ground_object_in_place(context, obj, pivot_mode='CENTER') -> float:
+    """
+    原地貼地 (Z = 0)：
+    保持物件的 X / Y 世界位置與旋轉朝向完全不變，
+    僅垂直移動使模型最低點精準貼齊 Z = 0 地板，同時將軸心設於模型幾何中心 (pivot_mode='CENTER')。
+    回傳垂直位移量 (dz, 公尺)。
+    """
+    align_pivot_bottom_and_lock_size(
+        context,
+        obj,
+        ground_and_center=False,
+        lock_size=False,
+        pivot_mode=pivot_mode,
+    )
+    _, _, _, _, min_z, _, _, _, _, _ = get_world_aabb_and_dims(obj)
+    dz_shift = -min_z
+    obj.location.z += dz_shift
+    context.view_layer.update()
+    tag_redraw_all_view3d()
+    return dz_shift
 
 
 def collect_combinable_meshes(context, target_objects=None):

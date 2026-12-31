@@ -7,10 +7,10 @@ ComfyUI 電商家具重拓撲神器 - Clean Architecture 模組化重構版
 bl_info = {
     "name": "Quick Retopology v2",
     "author": "PONG2.0 (bulesky996)",
-    "version": (2, 2, 2),
+    "version": (2, 2, 3),
     "blender": (3, 6, 0),
     "location": "View3D > Sidebar (N面板) > Quick Retopology",
-    "description": "Blender 高模一鍵合併、清理、尺寸校準與三引擎減面重拓撲插件 (智慧減面 / 純四邊形 / 傳統減面)",
+    "description": "Blender 高模一鍵合併、原地貼地、等比尺寸校準與三引擎減面重拓撲插件 (智慧減面 / 純四邊形 / 傳統減面)",
     "doc_url": "https://github.com/bulesky996/blender-addon-quick-retopology",
     "category": "Mesh",
 }
@@ -53,7 +53,7 @@ def register():
 
     bpy.types.Scene.comfy_retopo_props = bpy.props.PointerProperty(type=ComfyRetopoProperties)
     init_viewport_ruler()
-    print("[Quick Retopology v2.2.2] 模組註冊完成 (Maya 合併 + 置中軸心版啟動成功)")
+    print("[Quick Retopology v2.2.3] 模組註冊完成 (可收合介面 + 等比鎖定 + 原地貼地版啟動成功)")
 
 
 def unregister():

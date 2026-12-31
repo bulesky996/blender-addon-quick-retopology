@@ -15,9 +15,27 @@ from ..adapters.bmesh_adapter import (
     tag_redraw_all_view3d,
     get_world_aabb_and_dims,
     align_pivot_bottom_and_lock_size,
+    ground_object_in_place,
     auto_level_tilted_furniture,
 )
-from ..properties.retopo_props import on_dimension_prop_update
+from ..properties.retopo_props import on_dimension_prop_update, sync_prev_dimension_refs
+
+
+class COMFY_OT_ground_in_place(bpy.types.Operator):
+    bl_idname = "comfy_retopo.ground_in_place"
+    bl_label = "⬇️ 原地貼地 (Z = 0)"
+    bl_description = "保持物件的 X / Y 世界位置與旋轉朝向完全不變，僅垂直移動使底部精準落於 Z = 0 地板，並維持軸心在模型幾何中心"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def execute(self, context):
+        obj = get_target_mesh_object(context)
+        if not obj:
+            self.report({'WARNING'}, "請先點選一個 3D 家具網格模型！")
+            return {'CANCELLED'}
+
+        dz = ground_object_in_place(context, obj, pivot_mode='CENTER')
+        self.report({'INFO'}, f"⬇️ 已原地貼地 (Z = 0)！X/Y 維持原位，垂直位移 {dz:+.3f} m，軸心置中")
+        return {'FINISHED'}
 
 
 class COMFY_OT_auto_level_obb(bpy.types.Operator):
@@ -155,6 +173,7 @@ class COMFY_OT_read_current_dimensions(bpy.types.Operator):
             props.target_width_x = round(dx / unit_scale, 2)
             props.target_depth_y = round(dy / unit_scale, 2)
             props.target_height_z = round(dz / unit_scale, 2)
+            sync_prev_dimension_refs(props)
         finally:
             props.is_internal_updating = False
 
@@ -177,6 +196,7 @@ class COMFY_OT_swap_xy_dimensions(bpy.types.Operator):
             old_y = props.target_depth_y
             props.target_width_x = old_y
             props.target_depth_y = old_x
+            sync_prev_dimension_refs(props)
         finally:
             props.is_internal_updating = False
 
