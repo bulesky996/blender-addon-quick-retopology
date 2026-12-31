@@ -184,10 +184,19 @@ def estimate_smart_face_count(obj) -> int:
     )
 
 
-def align_pivot_bottom_and_lock_size(context, obj, ground_and_center=True, lock_size=False, target_dims_m=None):
+def align_pivot_bottom_and_lock_size(
+    context,
+    obj,
+    ground_and_center=True,
+    lock_size=False,
+    target_dims_m=None,
+    pivot_mode='BOTTOM',
+):
     """
-    純矩陣底層版——將軸心歸到底部正中心並貼地 (0,0,0) + 100% 強制拉伸長寬高比例。
-    不依賴 bpy.ops.object.transform_apply，包在 Main 空物件底下一樣瞬間生效。
+    純矩陣底層版——設定軸心位置 (BOTTOM 底部中心 / CENTER 模型幾何中心) + 100% 強制拉伸長寬高比例。
+    不依賴 bpy.ops.object.transform_apply，包在空物件底下一樣瞬間生效。
+    - ground_and_center=True: 將物件歸位至世界原點 (0, 0, 0)
+    - ground_and_center=False: 保持模型世界位置完全不動，僅將軸心設於目標位置並原地縮放
     """
     was_edit_mode = (context.mode == 'EDIT_MESH')
     if was_edit_mode:
@@ -212,6 +221,7 @@ def align_pivot_bottom_and_lock_size(context, obj, ground_and_center=True, lock_
     world_mat = obj.matrix_world.copy()
     rot_scale_mat = world_mat.to_3x3().to_4x4()
     world_loc = world_mat.to_translation()
+    is_neg_scale = (world_mat.to_3x3().determinant() < 0.0)
 
     if obj.parent is not None:
         obj.parent = None
@@ -221,9 +231,15 @@ def align_pivot_bottom_and_lock_size(context, obj, ground_and_center=True, lock_
     obj.rotation_euler = (0.0, 0.0, 0.0)
     obj.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
     obj.scale = (1.0, 1.0, 1.0)
+    obj.delta_location = (0.0, 0.0, 0.0)
+    obj.delta_rotation_euler = (0.0, 0.0, 0.0)
+    obj.delta_rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+    obj.delta_scale = (1.0, 1.0, 1.0)
     obj.location = world_loc
 
     mesh.transform(rot_scale_mat)
+    if is_neg_scale:
+        mesh.flip_normals()
 
     # 2. 計算世界邊界
     xs = [v.co.x for v in mesh.vertices]
@@ -236,16 +252,24 @@ def align_pivot_bottom_and_lock_size(context, obj, ground_and_center=True, lock_
 
     center_x = (min_x + max_x) * 0.5
     center_y = (min_y + max_y) * 0.5
+    center_z = (min_z + max_z) * 0.5
     bottom_z = min_z
 
-    # 3. 將頂點平移使軸心在底部中心
-    trans_mat = Matrix.Translation(Vector((-center_x, -center_y, -bottom_z)))
+    # 3. 依 pivot_mode 平移頂點，並視 ground_and_center 決定是否原地保留世界座標
+    if pivot_mode == 'CENTER':
+        pivot_offset = Vector((center_x, center_y, center_z))
+    else:
+        pivot_offset = Vector((center_x, center_y, bottom_z))
+
+    trans_mat = Matrix.Translation(-pivot_offset)
     mesh.transform(trans_mat)
 
     if ground_and_center:
         obj.location = Vector((0.0, 0.0, 0.0))
+    else:
+        obj.location = world_loc + pivot_offset
 
-    # 4. 鎖定真實尺寸
+    # 4. 鎖定真實尺寸 (原地圍繞軸心縮放，不會讓模型跳回原點)
     if lock_size and target_dims_m is not None:
         curr_x = max(max_x - min_x, 1e-5)
         curr_y = max(max_y - min_y, 1e-5)
@@ -273,6 +297,262 @@ def align_pivot_bottom_and_lock_size(context, obj, ground_and_center=True, lock_
         except Exception:
             pass
     tag_redraw_all_view3d()
+
+
+def collect_combinable_meshes(context, target_objects=None):
+    """
+    遞迴收集選取範圍（包含任意深度 Empty 群組與父子階層）內的所有可見 MESH 物件，
+    同時回傳候選的空父層 Empty 物件、建議合併名稱與目標 Collection。
+    """
+    if target_objects is not None:
+        seeds = list(target_objects)
+    else:
+        seeds = list(getattr(context, "selected_objects", []))
+        act = getattr(context, "active_object", None)
+        if not seeds and act is not None:
+            seeds = [act]
+
+    view_layer_objs = context.view_layer.objects
+    mesh_objs = []
+    seen_mesh_ptrs = set()
+    candidate_empties = []
+    seen_empty_ptrs = set()
+
+    def _add_mesh(o):
+        ptr = o.as_pointer()
+        if ptr in seen_mesh_ptrs:
+            return
+        if o.type != 'MESH' or o.data is None:
+            return
+        if o.name not in view_layer_objs:
+            return
+        if o.hide_viewport or o.hide_get():
+            return
+        seen_mesh_ptrs.add(ptr)
+        mesh_objs.append(o)
+
+    def _add_empty(o):
+        ptr = o.as_pointer()
+        if ptr in seen_empty_ptrs or o.type != 'EMPTY':
+            return
+        seen_empty_ptrs.add(ptr)
+        candidate_empties.append(o)
+
+    for seed in seeds:
+        if seed is None:
+            continue
+        if seed.type == 'MESH':
+            _add_mesh(seed)
+        elif seed.type == 'EMPTY':
+            _add_empty(seed)
+
+        for child in seed.children_recursive:
+            if child.type == 'MESH':
+                _add_mesh(child)
+            elif child.type == 'EMPTY':
+                _add_empty(child)
+
+    # 同步記錄所有待合併網格的祖先 Empty，以便合併清空後一併清理
+    for m_obj in mesh_objs:
+        p = m_obj.parent
+        while p is not None:
+            if p.type == 'EMPTY':
+                _add_empty(p)
+            p = p.parent
+
+    # 決定合併後繼承的乾淨名稱 (優先採用活躍根 Empty 或活躍物件名稱)
+    act = getattr(context, "active_object", None)
+    preferred_name = None
+    if act is not None and act in seeds and act.type in {'EMPTY', 'MESH'}:
+        preferred_name = act.name
+    elif candidate_empties:
+        roots = [e for e in candidate_empties if e.parent is None or e.parent not in candidate_empties]
+        preferred_name = roots[0].name if roots else candidate_empties[0].name
+    elif mesh_objs:
+        preferred_name = mesh_objs[0].name
+
+    # 決定輸出所屬 Collection
+    target_collection = None
+    name_anchor = act if (act is not None and act in seeds) else (mesh_objs[0] if mesh_objs else None)
+    if name_anchor is not None and len(name_anchor.users_collection) > 0:
+        target_collection = name_anchor.users_collection[0]
+    elif mesh_objs and len(mesh_objs[0].users_collection) > 0:
+        target_collection = mesh_objs[0].users_collection[0]
+    else:
+        target_collection = context.scene.collection
+
+    return {
+        "meshes": mesh_objs,
+        "empties": candidate_empties,
+        "preferred_name": preferred_name or "Combined_Mesh",
+        "target_collection": target_collection,
+    }
+
+
+def combine_objects_maya_style(
+    context,
+    target_objects=None,
+    pivot_mode='CENTER',
+    delete_empty_parents=True,
+):
+    """
+    Maya 風格強制合併 (Ignore All Hierarchy & TRS Combine)：
+    1. 遞迴收集所有選取物件與子層級內的可見 MESH 物件。
+    2. 對每個網格套用修改器 (Evaluated Mesh)、解除多使用者共用、擷取最終 matrix_world，
+       解除父子階層與物件約束並將位移/旋轉/縮放/Delta 全部歸零，直接把世界矩陣烘焙至頂點。
+    3. 偵測負縮放鏡像物件 (det < 0) 並自動翻轉法線防止反黑破面。
+    4. 合併為單一乾淨 Mesh（保留材質、UV、頂點色與法線），不產生任何跑位或變形。
+    5. 依 pivot_mode ('CENTER' 預設幾何中心 / 'ORIGIN' 世界原點) 設定軸心點並保持世界視覺位置不變。
+    6. 自動清理已變空的殘留 Empty 父群組並繼承原始名稱。
+    """
+    if context.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+
+    collected = collect_combinable_meshes(context, target_objects=target_objects)
+    mesh_objs = collected["meshes"]
+    candidate_empties = collected["empties"]
+    preferred_name = collected["preferred_name"]
+    target_collection = collected["target_collection"]
+
+    if not mesh_objs:
+        return {
+            "success": False,
+            "reason": "NO_MESHES",
+            "merged_obj": None,
+            "merged_count": 0,
+            "removed_empties": 0,
+            "flipped_count": 0,
+            "total_faces": 0,
+        }
+
+    # 先取得更新後的 depsgraph 以處理帶修改器的物件
+    depsgraph = context.evaluated_depsgraph_get()
+    baked_entries = []
+    for obj in mesh_objs:
+        world_mat = obj.matrix_world.copy()
+        is_neg_scale = (world_mat.to_3x3().determinant() < 0.0)
+        eval_mesh = None
+        if len(obj.modifiers) > 0:
+            eval_obj = obj.evaluated_get(depsgraph)
+            eval_mesh = bpy.data.meshes.new_from_object(
+                eval_obj,
+                preserve_all_data_layers=True,
+                depsgraph=depsgraph,
+            )
+        baked_entries.append((obj, world_mat, is_neg_scale, eval_mesh))
+
+    flipped_count = 0
+    for obj, world_mat, is_neg_scale, eval_mesh in baked_entries:
+        if eval_mesh is not None:
+            obj.data = eval_mesh
+            obj.modifiers.clear()
+        elif obj.data.users > 1:
+            obj.data = obj.data.copy()
+
+        # 解除約束與父子層級，全面歸零 Transform 與 Delta Transform
+        if len(obj.constraints) > 0:
+            obj.constraints.clear()
+        if obj.parent is not None:
+            obj.parent = None
+            obj.matrix_parent_inverse.identity()
+
+        obj.location = (0.0, 0.0, 0.0)
+        obj.rotation_mode = 'XYZ'
+        obj.rotation_euler = (0.0, 0.0, 0.0)
+        obj.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        obj.scale = (1.0, 1.0, 1.0)
+        obj.delta_location = (0.0, 0.0, 0.0)
+        obj.delta_rotation_euler = (0.0, 0.0, 0.0)
+        obj.delta_rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        obj.delta_scale = (1.0, 1.0, 1.0)
+
+        # 將完整世界矩陣直接烘焙入網格頂點
+        obj.data.transform(world_mat)
+        if is_neg_scale:
+            obj.data.flip_normals()
+            flipped_count += 1
+        obj.data.update()
+
+        if obj.hide_select:
+            obj.hide_select = False
+
+    # 執行原生 Join（完整保留材質槽、UV、頂點色與自訂法線）
+    bpy.ops.object.select_all(action='DESELECT')
+    for obj in mesh_objs:
+        obj.select_set(True)
+    context.view_layer.objects.active = mesh_objs[0]
+    context.view_layer.update()
+
+    if len(mesh_objs) > 1:
+        bpy.ops.object.join()
+
+    merged_obj = context.view_layer.objects.active
+    merged_obj.parent = None
+    merged_obj.matrix_parent_inverse.identity()
+    merged_obj.rotation_mode = 'XYZ'
+    merged_obj.rotation_euler = (0.0, 0.0, 0.0)
+    merged_obj.scale = (1.0, 1.0, 1.0)
+
+    # 確保位於目標 Collection
+    if target_collection is not None and target_collection not in merged_obj.users_collection:
+        target_collection.objects.link(merged_obj)
+
+    # 依 pivot_mode 設定軸心點（保持世界視覺位置 100% 不動）
+    if pivot_mode == 'CENTER' and len(merged_obj.data.vertices) > 0:
+        xs = [v.co.x for v in merged_obj.data.vertices]
+        ys = [v.co.y for v in merged_obj.data.vertices]
+        zs = [v.co.z for v in merged_obj.data.vertices]
+        center_vec = Vector((
+            (min(xs) + max(xs)) * 0.5,
+            (min(ys) + max(ys)) * 0.5,
+            (min(zs) + max(zs)) * 0.5,
+        ))
+        merged_obj.data.transform(Matrix.Translation(-center_vec))
+        merged_obj.data.update()
+        merged_obj.location = center_vec
+    else:
+        merged_obj.location = Vector((0.0, 0.0, 0.0))
+
+    # 由下而上清理已變空的殘留 Empty 父群組
+    removed_empties = 0
+    if delete_empty_parents and candidate_empties:
+        remaining = list(candidate_empties)
+        while True:
+            removed_in_pass = False
+            next_remaining = []
+            for e in remaining:
+                try:
+                    # 檢查物件是否仍在資料中且已無任何子物件
+                    if e.name in bpy.data.objects and len(e.children) == 0:
+                        bpy.data.objects.remove(e, do_unlink=True)
+                        removed_empties += 1
+                        removed_in_pass = True
+                    elif e.name in bpy.data.objects:
+                        next_remaining.append(e)
+                except ReferenceError:
+                    pass
+            remaining = next_remaining
+            if not removed_in_pass:
+                break
+
+    # 繼承原根物件名稱（無多餘 .001 後綴）
+    merged_obj.name = preferred_name
+    if merged_obj.data is not None:
+        merged_obj.data.name = preferred_name
+
+    context.view_layer.update()
+    focus_single_mesh_object(context, merged_obj)
+    tag_redraw_all_view3d()
+
+    return {
+        "success": True,
+        "reason": "OK",
+        "merged_obj": merged_obj,
+        "merged_count": len(mesh_objs),
+        "removed_empties": removed_empties,
+        "flipped_count": flipped_count,
+        "total_faces": len(merged_obj.data.polygons),
+    }
 
 
 def keep_only_largest_outer_shell(obj, preserve_exterior_parts=False, logger=None):

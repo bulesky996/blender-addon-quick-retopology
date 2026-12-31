@@ -6,12 +6,16 @@ N-Panel 側邊欄面板介面定義 (純表現層)。
 
 import bpy
 from ..core.constants import UNIT_LABELS, UNIT_TO_METER, CHANGELOG_LINES
-from ..adapters.bmesh_adapter import get_target_mesh_object, get_world_aabb_and_dims
+from ..adapters.bmesh_adapter import (
+    get_target_mesh_object,
+    get_world_aabb_and_dims,
+    collect_combinable_meshes,
+)
 
 
 class COMFY_PT_furniture_retopo_panel(bpy.types.Panel):
     """Quick Retopology 主控制面板 (View3D > Sidebar > Quick Retopology)"""
-    bl_label = "🛋️ Quick Retopology v2.2.1"
+    bl_label = "🛋️ Quick Retopology v2.2.2"
     bl_idname = "COMFY_PT_furniture_retopo_panel"
     bl_space_type = 'VIEW_3D'
     bl_region_type = 'UI'
@@ -27,7 +31,7 @@ class COMFY_PT_furniture_retopo_panel(bpy.types.Panel):
         # 頂部：版本號與更新歷程展開盒 + 當前選取模型狀態
         header_box = layout.box()
         row_ver = header_box.row(align=True)
-        row_ver.label(text="版本: v2.2.1 (✨ 介面體驗優化版)", icon='CHECKMARK')
+        row_ver.label(text="版本: v2.2.2 (🔗 Maya 合併 + 置中軸心版)", icon='CHECKMARK')
         row_ver.prop(
             props,
             "show_changelog",
@@ -73,9 +77,23 @@ class COMFY_PT_furniture_retopo_panel(bpy.types.Panel):
         else:
             header_box.label(text="請在視窗點選一個 3D 家具模型", icon='ERROR')
 
-        # 區塊 0：歪斜模型水平擺正
+        # 區塊 0：無視層級合併 + 歪斜模型水平擺正
+        box_comb = layout.box()
+        box_comb.label(text="0. 物件合併 (無視層級 / 位移 / 旋轉 / 縮放)", icon='AUTOMERGE_ON')
+        comb_info = collect_combinable_meshes(context)
+        mesh_cnt = len(comb_info["meshes"])
+        comb_row = box_comb.row(align=True)
+        comb_row.scale_y = 1.35
+        comb_text = (
+            f"🔗 Maya 合併物件 (偵測 {mesh_cnt} 個網格)"
+            if mesh_cnt > 0
+            else "🔗 Maya 合併物件 (請選取物件或群組)"
+        )
+        comb_row.operator("comfy_retopo.maya_combine", text=comb_text, icon='MOD_BOOLEAN')
+
+        # 區塊 0b：歪斜模型水平擺正
         box0 = layout.box()
-        box0.label(text="0. 歪斜模型水平擺正 (選用)", icon='ORIENTATION_GLOBAL')
+        box0.label(text="0b. 歪斜模型水平擺正 (選用)", icon='ORIENTATION_GLOBAL')
         row_lvl = box0.row(align=True)
         row_lvl.operator("comfy_retopo.auto_level_obb", icon='MOD_ARRAY')
 

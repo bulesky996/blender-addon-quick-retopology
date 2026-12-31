@@ -55,9 +55,10 @@ def on_dimension_prop_update(self, context):
         align_pivot_bottom_and_lock_size(
             context,
             obj,
-            ground_and_center=self.ground_and_center,
+            ground_and_center=False,
             lock_size=True,
             target_dims_m=target_dims_m,
+            pivot_mode='CENTER',
         )
         tag_redraw_all_view3d()
     except Exception as e:
